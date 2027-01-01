@@ -1,6 +1,6 @@
 /** Step 3: ticket fields, live preview, PNG + ZIP export. */
 import { store } from './store.js';
-import { THEMES, TEMPLATES, renderTicket, ensureFonts, W, H } from './templates.js';
+import { THEMES, TEMPLATES, renderTicket, ensureFonts, sizeOf } from './templates.js';
 import { artImage } from './images.js';
 import { makeZip, safeName, downloadBlob } from './zip.js';
 import { api } from './api.js';
@@ -51,8 +51,14 @@ export function initEditor() {
   els.form.addEventListener('input', (e) => {
     const k = e.target.dataset.k;
     if (!k) return;
-    patch({ [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+    const el = e.target;
+    const value = el.type === 'checkbox' ? el.checked
+      : el.type === 'range' ? Number(el.value)
+      : el.value;
+    patch({ [k]: value });
   });
+
+  els.scale.addEventListener('change', updateScaleLabels);
 
   els.pick.addEventListener('change', () => { store.setCurrent(els.pick.value); renderEditor(); });
   els.applyAll.addEventListener('click', () => {
@@ -70,7 +76,26 @@ function patch(p) {
   store.patchTicket(store.current, p);
   syncControls();
   if ('title' in p) relabelPicker();
+  if ('template' in p) updateScaleLabels();
+  if ('overlay' in p) showOverlayValue();
   void draw();
+}
+
+/** Export menu shows the real pixel size, which varies by template. */
+function updateScaleLabels() {
+  const e = store.get(store.current);
+  if (!e) return;
+  const { w, h } = sizeOf(e.ticket.template);
+  for (const opt of els.scale.options) {
+    const n = Number(opt.value);
+    opt.textContent = `${n}× — ${w * n} × ${h * n}`;
+  }
+}
+
+function showOverlayValue() {
+  const e = store.get(store.current);
+  const out = document.querySelector('#overlay-val');
+  if (e && out) out.textContent = Number(e.ticket.overlay ?? 0.2).toFixed(2);
 }
 
 /** Update the dropdown's text without rebuilding it (rebuilding steals focus). */
@@ -96,8 +121,10 @@ export function renderEditor() {
 
   syncFields();
   syncControls();
+  updateScaleLabels();
+  showOverlayValue();
   void draw();
-  void suggestVenue();
+  void enrichFromTmdb();
 }
 
 /** Push the current entry's stored values into the form inputs. */
@@ -132,18 +159,35 @@ async function draw() {
   renderTicket(canvas, e.ticket, image, 1);
 }
 
-/** If the user hasn't named a venue, offer a real streaming platform for the region. */
-async function suggestVenue() {
+/**
+ * Fill in what TMDB already knows: the film's real tagline, and a streaming
+ * platform for the region as a venue hint. Only ever fills blanks, so it
+ * cannot clobber something the user typed.
+ */
+async function enrichFromTmdb() {
   const e = store.get(store.current);
-  if (!e || e.ticket.venue || !e.tmdbId || e._venueTried) return;
-  e._venueTried = true;
+  if (!e || !e.tmdbId || e._enriched) return;
+  e._enriched = true;
+
+  try {
+    const detail = await api.movie(e.tmdbId);
+    if (detail?.tagline && !e.ticket.tagline) {
+      store.patchTicket(e.key, { tagline: detail.tagline });
+      if (store.current === e.key) {
+        const input = els.form.querySelector('[data-k="tagline"]');
+        if (input) input.value = detail.tagline;
+        void draw();
+      }
+    }
+  } catch { /* optional */ }
+
   try {
     const { providers } = await api.providers(e.tmdbId, 'IN');
     if (providers?.length && store.current === e.key && !e.ticket.venue) {
       const input = els.form.querySelector('[data-k="venue"]');
-      input.placeholder = `e.g. ${providers[0]}`;
+      if (input) input.placeholder = `e.g. ${providers[0]}`;
     }
-  } catch { /* suggestion only */ }
+  } catch { /* optional */ }
 }
 
 /* --------------------------------------------------------------- exports */
@@ -175,8 +219,9 @@ async function exportOne() {
   try {
     await ensureFonts();
     const blob = await renderToPng(e, scale);
+    const { w, h } = sizeOf(e.ticket.template);
     downloadBlob(blob, fileNameFor(e, 'png'));
-    flash(`Saved ${fileNameFor(e, 'png')} — ${W * scale} × ${H * scale}, ${fmtSize(blob.size)}.`, 'ok');
+    flash(`Saved ${fileNameFor(e, 'png')} — ${w * scale} × ${h * scale}, ${fmtSize(blob.size)}.`, 'ok');
   } catch (err) {
     flash(`Export failed: ${err.message}`, 'err');
   } finally {
@@ -225,7 +270,7 @@ function readmeText(scale) {
     'tixthng — generated movie tickets',
     '',
     `Generated: ${new Date().toString()}`,
-    `Resolution: ${W * scale} x ${H * scale} px (${scale}x)`,
+    `Export scale: ${scale}x (exact pixel size depends on each ticket's template)`,
     `Tickets: ${store.count}`,
     '',
     'Movie metadata and artwork courtesy of The Movie Database (TMDB).',

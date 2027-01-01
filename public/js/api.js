@@ -22,6 +22,7 @@ export const api = {
   health: () => get('/api/health'),
   discover: (o) => get('/api/discover?' + qs(o)),
   search: (o) => get('/api/search?' + qs(o)),
+  movie: (id) => get(`/api/movie/${id}`),
   images: (id) => get(`/api/movie/${id}/images`),
   providers: (id, region = 'IN') => get(`/api/movie/${id}/providers?region=${region}`),
 };

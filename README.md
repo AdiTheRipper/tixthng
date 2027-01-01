@@ -41,13 +41,28 @@ multi-select. Anything TMDB doesn't have, add with **+ Add manually**
 **2 · Artwork** — per movie, choose any TMDB poster or backdrop, or upload
 your own image.
 
-**3 · Tickets** — set title, cinema/OTT platform, date, time, seat, screen,
-price, booking ref and footer note. Three templates (*Classic Stub*,
-*Neon Nights*, *Boarding Pass*) × eight colour themes, with live preview.
-**Apply look to all** copies the template and colours across every ticket.
+**3 · Tickets** — set title, tagline, cinema/OTT platform, date, time, seat,
+screen, price, booking ref and footer note. For TMDB titles the real tagline
+is filled in automatically (it never overwrites anything you typed).
+
+Five templates × eight colour themes, with live preview:
+
+| Template | Shape | Look |
+|---|---|---|
+| Classic Stub | 1200 × 480 | Poster panel, tear-off stub, barcode |
+| Neon Nights | 1200 × 480 | Synthwave grid, glowing display type |
+| Boarding Pass | 1200 × 480 | Paper stock, mono type, QR rail |
+| Admit One | 1200 × 480 | Serif titling, poster strip, vertical barcode |
+| Poster | 820 × 1340 | **Portrait** — full-bleed art over a paper stub |
+
+The **artwork overlay** slider controls how strongly the art is washed —
+it darkens the poster behind the title on *Poster*, and sets the faint
+background texture on *Admit One*. **Apply look to all** copies the template,
+colours and overlay across every ticket.
 
 **Export** — one PNG, or **Download all** as a ZIP. Quality is 2×/3×/4× of the
-1200 × 480 logical ticket, so 3× gives 3600 × 1440.
+template's logical size, so a 3× *Classic Stub* is 3600 × 1440 and a 3×
+*Poster* is 2460 × 4020. The export menu shows the exact pixels.
 
 ## Deploying
 
@@ -135,9 +150,15 @@ canvas, and `toBlob()` on a tainted canvas throws — so posters would break
 export. Serving them same-origin keeps the canvas clean.
 
 **The preview and the export are the same code.** Tickets are drawn on a
-canvas in a fixed 1200 × 480 logical space with a pre-scaled context; the
-preview renders at 1× and the export at 3×. What you see is exactly what you
-get, with no HTML-to-image conversion step to disagree with the screen.
+canvas in a logical space set by the template (landscape stubs are
+1200 × 480; *Poster* is portrait at 820 × 1340) with a pre-scaled context.
+The preview renders at 1× and the export at 3×. What you see is exactly what
+you get, with no HTML-to-image conversion step to disagree with the screen.
+
+**Light templates pick a readable accent.** Some themes use a near-white
+accent, which would disappear on the paper-stock templates. `paperAccent()`
+measures relative luminance and substitutes or darkens, so the price never
+turns invisible on white.
 
 `public/js/zip.js` is a ~70-line store-only ZIP writer. PNGs are already
 DEFLATE-compressed internally, so skipping compression costs nothing and
@@ -157,7 +178,7 @@ public/
     browse.js        step 1 - discover, search, multi-select
     art.js           step 2 - poster / backdrop / upload picker
     editor.js        step 3 - fields, live preview, export
-    templates.js     canvas renderer, 3 templates, 8 themes
+    templates.js     canvas renderer, 5 templates, 8 themes
     store.js         selection + ticket state
     api.js           client for our own server
     images.js        image loading + cache

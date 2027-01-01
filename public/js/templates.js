@@ -6,8 +6,23 @@
  * high-res export. Preview === export, always.
  */
 
-export const W = 1200;
-export const H = 480;
+/**
+ * Tickets are drawn in a logical space that varies by template: landscape
+ * stubs are 1200x480, the poster template is portrait. W/H are set by
+ * renderTicket before drawing, so every helper below reads the live size.
+ */
+const LANDSCAPE = { w: 1200, h: 480 };
+export const SIZES = {
+  stub: LANDSCAPE,
+  neon: LANDSCAPE,
+  boarding: LANDSCAPE,
+  admitone: LANDSCAPE,
+  poster: { w: 820, h: 1340 },
+};
+export const sizeOf = (templateId) => SIZES[templateId] || LANDSCAPE;
+
+let W = LANDSCAPE.w;
+let H = LANDSCAPE.h;
 
 /* ──────────────────────────────── themes ──────────────────────────────── */
 
@@ -26,6 +41,8 @@ export const TEMPLATES = [
   { id: 'stub',     name: 'Classic Stub' },
   { id: 'neon',     name: 'Neon Nights' },
   { id: 'boarding', name: 'Boarding Pass' },
+  { id: 'admitone', name: 'Admit One' },
+  { id: 'poster',   name: 'Poster' },
 ];
 
 export const themeById = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
@@ -34,6 +51,8 @@ export const themeById = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
 
 const FONT_SPECS = [
   '400 16px "Bebas Neue"', '400 64px "Bebas Neue"',
+  '700 16px "Playfair Display"', '400 16px "Playfair Display"',
+  'italic 400 16px "Playfair Display"',
   '400 16px "Space Mono"', '700 16px "Space Mono"',
   '300 16px Outfit', '400 16px Outfit', '600 16px Outfit', '800 16px Outfit',
 ];
@@ -52,6 +71,8 @@ export function ensureFonts() {
 const display = (size, weight = 400) => `${weight} ${size}px "Bebas Neue", Impact, "Haettenschweiler", sans-serif`;
 const mono = (size, weight = 400) => `${weight} ${size}px "Space Mono", "Courier New", monospace`;
 const sans = (size, weight = 400) => `${weight} ${size}px Outfit, "Segoe UI", system-ui, sans-serif`;
+const serif = (size, weight = 700) => `${weight} ${size}px "Playfair Display", Georgia, "Times New Roman", serif`;
+const serifItalic = (size) => `italic 400 ${size}px "Playfair Display", Georgia, serif`;
 
 /* ──────────────────────────────── helpers ─────────────────────────────── */
 
@@ -780,9 +801,337 @@ function drawBoarding(ctx, t, theme, image) {
   ctx.restore();
 }
 
+/* ───────────────────────────── shared bits ───────────────────────────── */
+
+/** Horizontal tear line, for templates that split top/bottom. */
+function perforateH(ctx, y, { dashColor = '#888', leftFill = null, rightFill = null } = {}) {
+  ctx.save();
+  ctx.strokeStyle = dashColor;
+  ctx.globalAlpha = 0.45;
+  ctx.setLineDash([9, 9]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(26, y);
+  ctx.lineTo(W - 26, y);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  if (leftFill) { ctx.fillStyle = leftFill; ctx.beginPath(); ctx.arc(0, y, 17, 0, Math.PI * 2); ctx.fill(); }
+  if (rightFill) { ctx.fillStyle = rightFill; ctx.beginPath(); ctx.arc(W, y, 17, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+
+/** Relative luminance, 0 (black) to 1 (white). */
+function luminance(hex) {
+  const h = String(hex).replace('#', '');
+  const n = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const v = parseInt(n, 16);
+  const r = ((v >> 16) & 255) / 255, g = ((v >> 8) & 255) / 255, b = (v & 255) / 255;
+  const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function scale(hex, f) {
+  const h = String(hex).replace('#', '');
+  const n = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const v = parseInt(n, 16);
+  const ch = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+    .map((c) => Math.max(0, Math.min(255, Math.round(c * f))));
+  return '#' + ch.map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * An accent that is actually readable on a light stock. Some themes (Newsprint,
+ * Arctic) use a near-white accent, which would otherwise render the price and
+ * the "ADMIT ONE" line invisible on paper.
+ */
+function paperAccent(theme) {
+  const candidates = [theme.accent, theme.accent2];
+  for (const c of candidates) if (luminance(c) < 0.5) return c;
+  let c = theme.accent;
+  for (let i = 0; i < 8 && luminance(c) > 0.32; i++) c = scale(c, 0.7);
+  return c;
+}
+
+/** "H-14" -> { row: 'H', seat: '14' }; anything else goes through whole. */
+function splitSeat(seat) {
+  const m = String(seat || '').trim().match(/^([A-Za-z]{1,2})\s*[-\s]?\s*(\d{1,3})$/);
+  return m ? { row: m[1].toUpperCase(), seat: m[2] } : { row: '', seat: String(seat || '') };
+}
+
+/** Small decorative film-strip mark. */
+function filmStrip(ctx, x, y, w, h, color, alpha = 0.1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  const holeW = w * 0.1, holeH = h * 0.12;
+  for (let i = 0; i < 4; i++) {
+    ctx.fillRect(x + w * 0.06, y + h * (0.12 + i * 0.22), holeW, holeH);
+    ctx.fillRect(x + w - w * 0.06 - holeW, y + h * (0.12 + i * 0.22), holeW, holeH);
+  }
+  ctx.fillRect(x + w * 0.26, y + h * 0.16, w * 0.48, h * 0.28);
+  ctx.fillRect(x + w * 0.26, y + h * 0.56, w * 0.48, h * 0.28);
+  ctx.restore();
+}
+
+/** Label above value, as both new templates lay them out. */
+function field(ctx, k, v, x, labelY, inkLabel, inkValue, maxW, valueSize = 22) {
+  label(ctx, k, x, labelY, inkLabel, 10);
+  ctx.save();
+  ctx.fillStyle = inkValue;
+  fitText(ctx, v || '—', maxW, valueSize, (sz) => sans(sz, 700), 10);
+  ctx.fillText(v || '—', x, labelY + valueSize * 1.45);
+  ctx.restore();
+}
+
+/* ────────────────────────────── template 4 ────────────────────────────── */
+/* Admit One - printed paper stock, serif titling, poster strip + barcode.  */
+
+function drawAdmitOne(ctx, t, theme, image) {
+  const paper = theme.paper;
+  const inkD = '#16181f';
+  const inkM = '#7b8190';
+  const POSTER_X = 944;
+  const TEAR_X = 918;
+  const accent = paperAccent(theme);
+  const overlay = typeof t.overlay === 'number' ? t.overlay : 0.1;
+
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, W, H);
+
+  // the artwork again, very faint, as a background wash
+  if (image && overlay > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(overlay, 0.6);
+    drawCover(ctx, image, 0, 0, TEAR_X, H);
+    ctx.restore();
+  }
+
+  // warm paper tint over it so text stays readable
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, TEAR_X, H);
+  ctx.restore();
+
+  const x = 56;
+  const bodyW = TEAR_X - x - 60;
+
+  ctx.save();
+  ctx.fillStyle = accent;
+  ctx.font = sans(11, 800);
+  ctx.letterSpacing = '0.3em';
+  ctx.fillText('ADMIT ONE', x, 56);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+
+  filmStrip(ctx, TEAR_X - 96, 28, 54, 40, inkD, 0.12);
+
+  // title
+  ctx.save();
+  ctx.fillStyle = inkD;
+  ctx.font = serif(46);
+  const tSize = wrapLines(ctx, t.title, bodyW, 2).length > 1 ? 38 : 46;
+  ctx.font = serif(tSize);
+  let ty = 126;
+  for (const ln of wrapLines(ctx, t.title, bodyW, 2)) { ctx.fillText(ln, x, ty); ty += tSize * 1.12; }
+  ctx.restore();
+
+  if (t.tagline) {
+    ctx.save();
+    ctx.fillStyle = inkM;
+    fitText(ctx, t.tagline, bodyW, 18, (sz) => serifItalic(sz), 11);
+    ctx.fillText(t.tagline, x, ty + 6);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.strokeStyle = inkM; ctx.globalAlpha = 0.3;
+  ctx.setLineDash([2, 6]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, 258); ctx.lineTo(x + bodyW, 258); ctx.stroke();
+  ctx.restore();
+
+  const { row, seat } = splitSeat(t.seat);
+  const col = bodyW / 3;
+  const r1 = [['Date', fmtDate(t.date)], ['Time', fmtTime(t.time)], ['Cinema', t.venue || '—']];
+  const r2 = [['Row', row || '—'], ['Seat', seat || '—'], ['Price', t.price || '—']];
+
+  r1.forEach(([k, v], i) => field(ctx, k, v, x + col * i, 296, inkM, inkD, col - 18, 21));
+  r2.forEach(([k, v], i) => field(ctx, k, v, x + col * i, 380, inkM, i === 2 ? accent : inkD, col - 18, 21));
+
+  if (t.note) {
+    ctx.save();
+    ctx.fillStyle = inkM; ctx.globalAlpha = 0.8;
+    ctx.font = sans(11, 300);
+    ctx.fillText(t.note, x, 452);
+    ctx.restore();
+  }
+
+  // vertical barcode in the gutter
+  ctx.save();
+  ctx.translate(TEAR_X - 34, H / 2);
+  ctx.rotate(-Math.PI / 2);
+  barcode(ctx, -150, -13, 300, 26, (t.code || '') + t.seat, inkD);
+  ctx.restore();
+
+  perforate(ctx, TEAR_X, { dashColor: inkM, topFill: paper, bottomFill: paper });
+
+  // poster strip
+  if (!drawCover(ctx, image, POSTER_X, 0, W - POSTER_X, H)) {
+    ctx.save();
+    ctx.fillStyle = '#d2d2d2';
+    ctx.fillRect(POSTER_X, 0, W - POSTER_X, H);
+    ctx.fillStyle = '#8b8b8b';
+    ctx.font = sans(12, 600);
+    ctx.textAlign = 'center';
+    ctx.fillText('NO ARTWORK', POSTER_X + (W - POSTER_X) / 2, H / 2);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  const g = ctx.createLinearGradient(0, H - 90, 0, H);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,.78)');
+  ctx.fillStyle = g;
+  ctx.fillRect(POSTER_X, H - 90, W - POSTER_X, 90);
+  ctx.fillStyle = '#fff';
+  ctx.font = mono(11, 700);
+  ctx.fillText(t.code || '', POSTER_X + (W - POSTER_X) / 2, H - 26);
+  ctx.restore();
+}
+
+/* ────────────────────────────── template 5 ────────────────────────────── */
+/* Poster - portrait. Full-bleed art up top, tear line, paper stub below.   */
+
+function drawPoster(ctx, t, theme, image) {
+  const paper = theme.paper;
+  const inkD = '#15171e';
+  const inkM = '#848b9a';
+  const ART_H = 860;
+  const accent = paperAccent(theme);
+  const overlay = typeof t.overlay === 'number' ? t.overlay : 0.2;
+
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, W, ART_H);
+
+  if (!drawCover(ctx, image, 0, 0, W, ART_H)) {
+    ctx.save();
+    ctx.fillStyle = theme.bg2;
+    ctx.fillRect(0, 0, W, ART_H);
+    ctx.fillStyle = theme.dim;
+    ctx.globalAlpha = 0.6;
+    ctx.font = display(44);
+    ctx.textAlign = 'center';
+    ctx.fillText('NO ARTWORK', W / 2, ART_H / 2);
+    ctx.restore();
+  }
+
+  // user-controlled wash, then a stronger foot so the title always reads
+  if (overlay > 0) {
+    ctx.save();
+    ctx.globalAlpha = overlay;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, ART_H);
+    ctx.restore();
+  }
+  ctx.save();
+  const scrim = ctx.createLinearGradient(0, ART_H - 420, 0, ART_H);
+  scrim.addColorStop(0, 'rgba(0,0,0,0)');
+  scrim.addColorStop(1, 'rgba(0,0,0,.82)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, ART_H - 420, W, 420);
+  ctx.restore();
+
+  const x = 52;
+  const bodyW = W - x * 2;
+
+  ctx.save();
+  ctx.fillStyle = theme.accent;   // sits on artwork, so it keeps the raw accent
+  ctx.font = sans(11, 800);
+  ctx.letterSpacing = '0.3em';
+  ctx.shadowColor = 'rgba(0,0,0,.75)';   // artwork can be any colour underneath
+  ctx.shadowBlur = 8;
+  ctx.fillText('ADMIT ONE', x, 64);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+
+  // title, sitting on the art
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = serif(62);
+  const tSize = wrapLines(ctx, t.title, bodyW, 2).length > 1 ? 50 : 62;
+  ctx.font = serif(tSize);
+  const lines = wrapLines(ctx, t.title, bodyW, 2);
+  let ty = ART_H - 92 - (lines.length - 1) * tSize * 1.1;
+  ctx.shadowColor = 'rgba(0,0,0,.55)';
+  ctx.shadowBlur = 18;
+  for (const ln of lines) { ctx.fillText(ln, x, ty); ty += tSize * 1.1; }
+  ctx.restore();
+
+  if (t.tagline) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,.88)';
+    fitText(ctx, t.tagline, bodyW, 21, (sz) => serifItalic(sz), 12);
+    ctx.shadowColor = 'rgba(0,0,0,.6)';
+    ctx.shadowBlur = 10;
+    ctx.fillText(t.tagline, x, ART_H - 44);
+    ctx.restore();
+  }
+
+  // stub
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, ART_H, W, H - ART_H);
+  perforateH(ctx, ART_H, { dashColor: inkM, leftFill: theme.bg, rightFill: theme.bg });
+
+  const colL = x, colR = W / 2 + 14;
+  const colW = W / 2 - x - 20;
+
+  field(ctx, 'Date', fmtDate(t.date), colL, ART_H + 78, inkM, inkD, colW, 23);
+  field(ctx, 'Time', fmtTime(t.time), colR, ART_H + 78, inkM, inkD, colW, 23);
+  field(ctx, 'Cinema', t.venue || '—', colL, ART_H + 186, inkM, inkD, colW, 23);
+  field(ctx, 'Seat', t.seat || '—', colR, ART_H + 186, inkM, inkD, colW, 23);
+  field(ctx, 'Price', t.price || '—', colL, ART_H + 294, inkM, accent, colW, 23);
+  if (t.screen) field(ctx, 'Screen', t.screen, colR, ART_H + 294, inkM, inkD, colW, 23);
+
+  const divY = H - 132;
+  ctx.save();
+  ctx.strokeStyle = inkM; ctx.globalAlpha = 0.3;
+  ctx.setLineDash([2, 6]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, divY); ctx.lineTo(W - 190, divY); ctx.stroke();
+  ctx.restore();
+
+  label(ctx, 'Ticket ID', x, divY + 40, inkM, 10);
+  ctx.save();
+  ctx.fillStyle = inkD;
+  ctx.font = mono(17, 700);
+  ctx.fillText(t.code || '—', x, divY + 70);
+  ctx.restore();
+
+  qrBlock(ctx, W - 52 - 104, divY - 6, 104, (t.code || '') + t.title, inkD, paper);
+
+  if (t.note) {
+    ctx.save();
+    ctx.fillStyle = inkM; ctx.globalAlpha = 0.75;
+    ctx.font = sans(11, 300);
+    ctx.fillText(t.note, x, H - 22);
+    ctx.restore();
+  }
+}
+
 /* ──────────────────────────────── render ──────────────────────────────── */
 
-const DRAW = { stub: drawStub, neon: drawNeon, boarding: drawBoarding };
+const DRAW = {
+  stub: drawStub,
+  neon: drawNeon,
+  boarding: drawBoarding,
+  admitone: drawAdmitOne,
+  poster: drawPoster,
+};
 
 /**
  * Render one ticket onto a canvas.
@@ -792,6 +1141,9 @@ const DRAW = { stub: drawStub, neon: drawNeon, boarding: drawBoarding };
  * @param {number} scale       1 = preview, 3 = export
  */
 export function renderTicket(canvas, ticket, image, scale = 1) {
+  const size = sizeOf(ticket.template);
+  W = size.w;
+  H = size.h;
   canvas.width = Math.round(W * scale);
   canvas.height = Math.round(H * scale);
   const ctx = canvas.getContext('2d');
@@ -805,7 +1157,13 @@ export function renderTicket(canvas, ticket, image, scale = 1) {
   const draw = DRAW[ticket.template] || drawStub;
   draw(ctx, ticket, theme, image);
 
-  if (ticket.grain) { applyGrain(ctx); vignette(ctx, 0.28); }
+  // Light, paper-stock templates get grain only; a vignette mottles white card.
+  const LIGHT_STOCK = new Set(['boarding', 'admitone', 'poster']);
+  if (ticket.grain) {
+    const light = LIGHT_STOCK.has(ticket.template);
+    applyGrain(ctx, light ? 0.035 : 0.055);
+    if (!light) vignette(ctx, 0.28);
+  }
 
   ctx.restore();
   return canvas;

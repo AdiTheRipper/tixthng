@@ -45,6 +45,7 @@ export function makeEntry(movie) {
     // ticket fields
     ticket: {
       title: movie.title || movie.name || 'Untitled',
+      tagline: '',
       venue: '',
       date: todayISO(),
       time: '19:30',
@@ -56,6 +57,7 @@ export function makeEntry(movie) {
       template: TEMPLATES[0].id,
       theme: THEMES[0].id,
       grain: true,
+      overlay: 0.2,
     },
   };
 }
