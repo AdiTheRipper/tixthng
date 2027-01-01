@@ -14,6 +14,10 @@ services:
       # Prompted for on first deploy, then stored encrypted by Render.
       - key: TMDB_V4_TOKEN
         sync: false
+      # Optional but recommended: if the v4 token is ever rejected, the server
+      # automatically retries with this one.
+      - key: TMDB_API_KEY
+        sync: false
       - key: TMDB_REGION
         value: IN
       - key: NODE_VERSION

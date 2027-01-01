@@ -9,6 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,16 +53,27 @@ function sendText(res, status, text) {
 }
 
 /** Build an authenticated TMDB URL + headers for whichever credential we have. */
-function tmdbRequest(endpoint, params = {}) {
+function tmdbRequest(endpoint, params = {}, forceV3 = false) {
   const url = new URL(TMDB_API + endpoint);
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
   }
   const headers = { accept: 'application/json' };
-  if (V4) headers.authorization = `Bearer ${V4}`;
+  if (V4 && !forceV3) headers.authorization = `Bearer ${V4}`;
   else if (V3) url.searchParams.set('api_key', V3);
   return { url, headers };
 }
+
+/**
+ * Short one-way hash of a credential. Safe to expose: it cannot be reversed,
+ * and it lets you confirm the deployed host holds the same value as .env
+ * without either side ever showing the secret.
+ */
+const fingerprint = (s) =>
+  s ? crypto.createHash('sha256').update(s).digest('hex').slice(0, 10) : null;
+
+/** Which credential actually worked, once we know. */
+let workingAuth = null;
 
 /** Recognise a corporate filter / proxy sitting in front of TMDB. */
 function blockedError(detail) {
@@ -75,15 +87,15 @@ function blockedError(detail) {
   return err;
 }
 
-async function tmdb(endpoint, params) {
-  const { url, headers } = tmdbRequest(endpoint, params);
+/** One attempt against TMDB with a chosen credential. */
+async function tmdbOnce(endpoint, params, forceV3) {
+  const { url, headers } = tmdbRequest(endpoint, params, forceV3);
 
   let r;
   try {
     r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
   } catch (e) {
     const cause = e.cause?.code || e.cause?.message || e.message;
-    // a filter that kills the connection outright, or a CA we don't trust
     if (['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(cause)) {
       throw blockedError(cause);
     }
@@ -116,15 +128,40 @@ async function tmdb(endpoint, params) {
 
   let data;
   try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 300) }; }
+  return { ok: r.ok, status: r.status, data };
+}
 
-  if (!r.ok) {
-    const err = new Error(data?.status_message || `TMDB returned ${r.status}`);
-    err.status = r.status;
-    err.code = r.status === 401 ? 'bad_key' : 'tmdb_error';
-    err.body = data;
+/**
+ * Call TMDB, preferring the v4 token. If v4 is rejected but a v3 key is also
+ * configured, retry with it - the two are issued separately, so one can be
+ * revoked or mistyped while the other still works.
+ */
+async function tmdb(endpoint, params) {
+  let res = await tmdbOnce(endpoint, params, false);
+
+  const rejected = res.status === 401 || res.data?.status_code === 7;
+  if (rejected && V4 && V3) {
+    const viaV3 = await tmdbOnce(endpoint, params, true);
+    if (viaV3.ok) {
+      if (workingAuth !== 'v3-key') {
+        console.log('  note: the v4 token was rejected; using the v3 api key instead.');
+      }
+      workingAuth = 'v3-key';
+      return viaV3.data;
+    }
+    res = viaV3; // both rejected - report the v3 outcome
+  }
+
+  if (!res.ok) {
+    const err = new Error(res.data?.status_message || `TMDB returned ${res.status}`);
+    err.status = res.status;
+    err.code = (res.status === 401 || res.data?.status_code === 7) ? 'bad_key' : 'tmdb_error';
+    err.body = { ...res.data, triedV3Fallback: Boolean(V4 && V3) };
     throw err;
   }
-  return data;
+
+  workingAuth = workingAuth || (V4 ? 'v4-token' : 'v3-key');
+  return res.data;
 }
 
 /* ------------------------------------------------------------- api routes */
@@ -245,7 +282,13 @@ async function routeApi(pathname, q, res) {
       ok: true,
       hasKey: HAS_KEY,
       auth: V4 ? 'v4-token' : V3 ? 'v3-key' : 'none',
+      workingAuth,
       region: DEFAULT_REGION,
+      // one-way hashes: confirm which value a host holds, without revealing it
+      credentials: {
+        v4: V4 ? { length: V4.length, sha256: fingerprint(V4) } : null,
+        v3: V3 ? { length: V3.length, sha256: fingerprint(V3) } : null,
+      },
     });
   }
 

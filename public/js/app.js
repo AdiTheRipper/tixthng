@@ -70,11 +70,14 @@ function handleError(err) {
   }
 
   if (err.code === 'bad_key') {
+    const tried = err.detail?.triedV3Fallback;
     return showBanner(`
-      <b>TMDB rejected the key.</b><br>
-      Check that <code>TMDB_V4_TOKEN</code> holds the v4 <em>API Read Access Token</em>,
-      or that <code>TMDB_API_KEY</code> holds the 32-character v3 key — they aren't
-      interchangeable. Restart the server after editing <code>.env</code>.`);
+      <b>TMDB rejected the key.</b> <code>${String(err.message || '')}</code><br><br>
+      ${tried
+        ? 'Both the v4 token and the v3 key were tried and both were refused, so the credentials themselves are the problem — regenerate them at '
+        : 'Check that <code>TMDB_V4_TOKEN</code> holds the v4 <em>API Read Access Token</em> and <code>TMDB_API_KEY</code> the 32-character v3 key — they are not interchangeable. Setting both lets the server fall back automatically. Otherwise regenerate them at '}
+      <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org/settings/api</a>,
+      then update the environment and restart.`);
   }
 
   if (err.code === 'tls_untrusted') {
