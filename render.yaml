@@ -1,0 +1,20 @@
+# Render blueprint - https://render.com/docs/blueprint-spec
+# Deploy: New > Blueprint, point it at this repo, then paste the TMDB token
+# when Render prompts for it (sync: false means it is never stored in git).
+services:
+  - type: web
+    name: tixthng
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      # Prompted for on first deploy, then stored encrypted by Render.
+      - key: TMDB_V4_TOKEN
+        sync: false
+      - key: TMDB_REGION
+        value: IN
+      - key: NODE_VERSION
+        value: "24"

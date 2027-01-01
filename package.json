@@ -1,0 +1,15 @@
+{
+  "name": "tixthng",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local movie ticket generator - TMDB powered",
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node --use-system-ca --env-file-if-exists=.env server.js",
+    "dev": "node --use-system-ca --env-file-if-exists=.env --watch server.js",
+    "doctor": "node --use-system-ca --env-file-if-exists=.env scripts/doctor.js"
+  }
+}

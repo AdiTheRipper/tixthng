@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tixthng — movie ticket generator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎟️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;600;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">🎟</span>
+    <span class="brand-name">tix<em>thng</em></span>
+  </div>
+
+  <nav class="steps" id="steps">
+    <button class="step is-active" data-step="browse"><b>1</b> Movies</button>
+    <button class="step" data-step="art"><b>2</b> Artwork</button>
+    <button class="step" data-step="tickets"><b>3</b> Tickets</button>
+  </nav>
+
+  <div class="topbar-right">
+    <span class="cart" id="cart">0 selected</span>
+  </div>
+</header>
+
+<div class="banner" id="banner" hidden></div>
+
+<!-- ───────────────────────────────── STEP 1 : BROWSE ───────────────────────────── -->
+<main class="panel is-active" id="panel-browse">
+  <div class="toolbar">
+    <div class="field grow">
+      <label for="q">Search</label>
+      <input id="q" type="search" placeholder="Search any movie by name…" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="f-year">Year</label>
+      <select id="f-year"></select>
+    </div>
+
+    <div class="field">
+      <label for="f-kind">Release</label>
+      <select id="f-kind">
+        <option value="all">Theatre + OTT</option>
+        <option value="theatre">In theatres</option>
+        <option value="ott">OTT / digital</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="f-lang">Language</label>
+      <select id="f-lang">
+        <option value="">All languages</option>
+        <option value="hi">Hindi</option>
+        <option value="en">English</option>
+        <option value="ta">Tamil</option>
+        <option value="te">Telugu</option>
+        <option value="ml">Malayalam</option>
+        <option value="kn">Kannada</option>
+        <option value="mr">Marathi</option>
+        <option value="bn">Bengali</option>
+        <option value="pa">Punjabi</option>
+        <option value="gu">Gujarati</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="f-sort">Sort</label>
+      <select id="f-sort">
+        <option value="popularity.desc">Most popular</option>
+        <option value="primary_release_date.desc">Newest first</option>
+        <option value="primary_release_date.asc">Oldest first</option>
+        <option value="vote_average.desc">Best rated</option>
+      </select>
+    </div>
+
+    <button class="btn ghost" id="btn-manual">+ Add manually</button>
+  </div>
+
+  <p class="hint" id="browse-hint">Movies released in <b>2026</b>, region <b>IN</b>. Click a poster to select it.</p>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="more-row">
+    <button class="btn" id="btn-more" hidden>Load more</button>
+    <span class="muted" id="result-count"></span>
+  </div>
+</main>
+
+<!-- ───────────────────────────────── STEP 2 : ARTWORK ──────────────────────────── -->
+<main class="panel" id="panel-art">
+  <p class="hint">Pick the image each ticket will use — a TMDB poster, a backdrop, or your own upload.</p>
+  <div id="art-list" class="art-list"></div>
+  <div class="empty" id="art-empty">No movies selected yet. Go back to <b>step 1</b>.</div>
+</main>
+
+<!-- ───────────────────────────────── STEP 3 : TICKETS ──────────────────────────── -->
+<main class="panel" id="panel-tickets">
+  <div class="editor">
+    <aside class="editor-side">
+      <div class="side-head">
+        <label for="ticket-pick">Editing</label>
+        <select id="ticket-pick"></select>
+      </div>
+
+      <div class="form" id="ticket-form">
+        <div class="field"><label for="t-title">Title</label>
+          <input id="t-title" data-k="title" type="text"></div>
+
+        <div class="field"><label for="t-venue">Cinema / OTT platform</label>
+          <input id="t-venue" data-k="venue" type="text" list="venues" placeholder="PVR Phoenix Mall">
+          <datalist id="venues">
+            <option>PVR INOX</option><option>PVR Phoenix Mallofindia</option>
+            <option>INOX Nariman Point</option><option>Cinepolis</option>
+            <option>Carnival Cinemas</option><option>Miraj Cinemas</option>
+            <option>Netflix</option><option>Prime Video</option>
+            <option>JioHotstar</option><option>Disney+ Hotstar</option>
+            <option>SonyLIV</option><option>ZEE5</option><option>Aha</option>
+            <option>Apple TV+</option><option>Sun NXT</option>
+          </datalist>
+        </div>
+
+        <div class="row2">
+          <div class="field"><label for="t-date">Date</label>
+            <input id="t-date" data-k="date" type="date"></div>
+          <div class="field"><label for="t-time">Time</label>
+            <input id="t-time" data-k="time" type="time"></div>
+        </div>
+
+        <div class="row2">
+          <div class="field"><label for="t-seat">Seat</label>
+            <input id="t-seat" data-k="seat" type="text" placeholder="H-14"></div>
+          <div class="field"><label for="t-screen">Screen / audi</label>
+            <input id="t-screen" data-k="screen" type="text" placeholder="AUDI 3"></div>
+        </div>
+
+        <div class="row2">
+          <div class="field"><label for="t-price">Price</label>
+            <input id="t-price" data-k="price" type="text" placeholder="₹ 450"></div>
+          <div class="field"><label for="t-code">Booking ref</label>
+            <input id="t-code" data-k="code" type="text" placeholder="TIX8842KL"></div>
+        </div>
+
+        <div class="field"><label for="t-note">Footer note</label>
+          <input id="t-note" data-k="note" type="text" placeholder="Admit one · No refunds"></div>
+
+        <div class="field">
+          <label>Template</label>
+          <div class="chips" id="tpl-chips"></div>
+        </div>
+
+        <div class="field">
+          <label>Colour theme</label>
+          <div class="swatches" id="theme-swatches"></div>
+        </div>
+
+        <div class="field">
+          <label class="check"><input type="checkbox" id="t-grain" data-k="grain"> Paper grain &amp; texture</label>
+        </div>
+      </div>
+
+      <div class="side-actions">
+        <button class="btn ghost" id="btn-apply-all">Apply look to all</button>
+      </div>
+    </aside>
+
+    <section class="editor-main">
+      <div class="preview-wrap">
+        <div class="preview-shell" id="preview-shell"></div>
+      </div>
+
+      <div class="export-bar">
+        <div class="field inline">
+          <label for="t-scale">Export quality</label>
+          <select id="t-scale">
+            <option value="2">2× — 2400 × 960</option>
+            <option value="3" selected>3× — 3600 × 1440</option>
+            <option value="4">4× — 4800 × 1920</option>
+          </select>
+        </div>
+        <button class="btn" id="btn-png">Download this PNG</button>
+        <button class="btn primary" id="btn-zip">Download all as ZIP</button>
+      </div>
+      <div class="export-status" id="export-status"></div>
+    </section>
+  </div>
+
+  <div class="empty" id="tickets-empty">No movies selected yet. Go back to <b>step 1</b>.</div>
+</main>
+
+<footer class="attribution">
+  <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer" aria-label="The Movie Database">
+    <svg viewBox="0 0 273.42 35.52" width="92" height="12" role="img" aria-hidden="true">
+      <defs><linearGradient id="tmdbg" x1="0" y1="17.76" x2="273.42" y2="17.76" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#90cea1"/><stop offset=".56" stop-color="#3cbec9"/><stop offset="1" stop-color="#00b3e5"/>
+      </linearGradient></defs>
+      <rect width="273.42" height="35.52" rx="17.76" fill="url(#tmdbg)"/>
+      <text x="16" y="24.5" font-family="Outfit, Arial, sans-serif" font-size="17" font-weight="800" fill="#032541">THE MOVIE DATABASE</text>
+    </svg>
+  </a>
+  <p>
+    This product uses the TMDB API but is <strong>not endorsed or certified by TMDB</strong>.
+    Movie metadata and artwork courtesy of
+    <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">The Movie Database</a>.
+  </p>
+</footer>
+
+<!-- manual-add dialog -->
+<dialog id="manual-dlg">
+  <form method="dialog" class="dlg-form">
+    <h2>Add a movie manually</h2>
+    <p class="muted">For anything TMDB doesn't have yet.</p>
+    <div class="field"><label for="m-title">Title *</label><input id="m-title" required type="text"></div>
+    <div class="row2">
+      <div class="field"><label for="m-year">Year</label><input id="m-year" type="text" placeholder="2026"></div>
+      <div class="field"><label for="m-lang">Language</label><input id="m-lang" type="text" placeholder="hi"></div>
+    </div>
+    <div class="field"><label for="m-img">Poster / image (optional)</label><input id="m-img" type="file" accept="image/*"></div>
+    <menu>
+      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" id="m-ok" value="ok">Add movie</button>
+    </menu>
+  </form>
+</dialog>
+
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

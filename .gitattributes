@@ -1,0 +1,3 @@
+# Normalise line endings so Windows and Linux (Render) agree.
+* text=auto eol=lf
+*.png binary
